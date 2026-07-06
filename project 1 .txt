@@ -1,0 +1,507 @@
+# ============================================
+# DATA CLEANING & VISUALIZATION PROJECT
+# Titanic Dataset Analysis
+# ============================================
+
+# Import required libraries
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+from scipy import stats
+import warnings
+warnings.filterwarnings('ignore')
+
+# Set style for better visualizations
+plt.style.use('seaborn-v0_8-darkgrid')
+sns.set_palette("husl")
+
+# ============================================
+# 1. DATA LOADING AND INITIAL EXPLORATION
+# ============================================
+
+# Load the Titanic dataset
+# Using seaborn's built-in dataset
+df = sns.load_dataset('titanic')
+
+print("="*60)
+print("INITIAL DATA EXPLORATION")
+print("="*60)
+
+# Display basic information
+print("\n📊 Dataset Shape:", df.shape)
+print(f"📊 Number of Rows: {df.shape[0]}")
+print(f"📊 Number of Columns: {df.shape[1]}")
+
+print("\n📋 First 5 rows:")
+print(df.head())
+
+print("\n📋 Data Types:")
+print(df.dtypes)
+
+print("\n📋 Statistical Summary:")
+print(df.describe(include='all'))
+
+# ============================================
+# 2. HANDLING MISSING VALUES
+# ============================================
+
+print("\n" + "="*60)
+print("HANDLING MISSING VALUES")
+print("="*60)
+
+# Check for missing values
+missing_values = df.isnull().sum()
+missing_percentage = (df.isnull().sum() / len(df)) * 100
+
+missing_df = pd.DataFrame({
+    'Missing Values': missing_values,
+    'Percentage': missing_percentage
+})
+print("\n🔍 Missing Values Analysis:")
+print(missing_df[missing_df['Missing Values'] > 0])
+
+# Visualize missing values
+plt.figure(figsize=(12, 6))
+plt.subplot(1, 2, 1)
+sns.heatmap(df.isnull(), cbar=True, yticklabels=False, cmap='viridis')
+plt.title('Missing Values Heatmap')
+
+plt.subplot(1, 2, 2)
+missing_df[missing_df['Missing Values'] > 0]['Missing Values'].plot(kind='bar')
+plt.title('Missing Values Count')
+plt.xlabel('Columns')
+plt.ylabel('Number of Missing Values')
+plt.xticks(rotation=45)
+plt.tight_layout()
+plt.show()
+
+# Handle missing values
+df_cleaned = df.copy()
+
+# 2.1 Handle 'age' - Fill with median
+age_median = df_cleaned['age'].median()
+df_cleaned['age'].fillna(age_median, inplace=True)
+
+# 2.2 Handle 'embarked' - Fill with mode
+embarked_mode = df_cleaned['embarked'].mode()[0]
+df_cleaned['embarked'].fillna(embarked_mode, inplace=True)
+
+# 2.3 Handle 'embark_town' - Fill with mode
+embark_town_mode = df_cleaned['embark_town'].mode()[0]
+df_cleaned['embark_town'].fillna(embark_town_mode, inplace=True)
+
+# 2.4 Handle 'deck' - Fill with 'Unknown'
+df_cleaned['deck'].fillna('Unknown', inplace=True)
+
+# 2.5 Handle 'alive' - Fill with mode
+alive_mode = df_cleaned['alive'].mode()[0]
+df_cleaned['alive'].fillna(alive_mode, inplace=True)
+
+print("\n✅ Missing values handled successfully!")
+print("\nUpdated Missing Values:")
+print(df_cleaned.isnull().sum())
+
+# ============================================
+# 3. HANDLING DUPLICATES
+# ============================================
+
+print("\n" + "="*60)
+print("HANDLING DUPLICATES")
+print("="*60)
+
+duplicates = df_cleaned.duplicated().sum()
+print(f"\n🔍 Number of duplicate rows: {duplicates}")
+
+if duplicates > 0:
+    df_cleaned = df_cleaned.drop_duplicates()
+    print(f"✅ Removed {duplicates} duplicate rows")
+else:
+    print("✅ No duplicates found")
+
+# ============================================
+# 4. HANDLING OUTLIERS
+# ============================================
+
+print("\n" + "="*60)
+print("HANDLING OUTLIERS")
+print("="*60)
+
+# Function to detect outliers using IQR method
+def detect_outliers_iqr(data, column):
+    Q1 = data[column].quantile(0.25)
+    Q3 = data[column].quantile(0.75)
+    IQR = Q3 - Q1
+    lower_bound = Q1 - 1.5 * IQR
+    upper_bound = Q3 + 1.5 * IQR
+    outliers = data[(data[column] < lower_bound) | (data[column] > upper_bound)]
+    return outliers, lower_bound, upper_bound
+
+# Check outliers in numerical columns
+numerical_columns = ['age', 'fare', 'sibsp', 'parch']
+outliers_dict = {}
+
+for col in numerical_columns:
+    outliers, lower, upper = detect_outliers_iqr(df_cleaned, col)
+    outliers_dict[col] = len(outliers)
+    print(f"\n📊 Column: {col}")
+    print(f"   Lower Bound: {lower:.2f}, Upper Bound: {upper:.2f}")
+    print(f"   Number of outliers: {len(outliers)}")
+    
+    # Cap outliers for fare (can be extreme)
+    if col == 'fare':
+        df_cleaned[col] = df_cleaned[col].clip(lower=lower, upper=upper)
+        print(f"   ✅ Outliers capped for {col}")
+
+# Visualize outliers before and after
+fig, axes = plt.subplots(2, 4, figsize=(20, 10))
+fig.suptitle('Outlier Detection - Before and After Treatment', fontsize=16)
+
+for idx, col in enumerate(numerical_columns):
+    # Before
+    sns.boxplot(y=df[col], ax=axes[0, idx])
+    axes[0, idx].set_title(f'{col} (Before)')
+    axes[0, idx].set_ylabel('')
+    
+    # After
+    sns.boxplot(y=df_cleaned[col], ax=axes[1, idx])
+    axes[1, idx].set_title(f'{col} (After)')
+    axes[1, idx].set_ylabel('')
+
+plt.tight_layout()
+plt.show()
+
+# ============================================
+# 5. FEATURE ENGINEERING
+# ============================================
+
+print("\n" + "="*60)
+print("FEATURE ENGINEERING")
+print("="*60)
+
+# 5.1 Create Family Size feature
+df_cleaned['family_size'] = df_cleaned['sibsp'] + df_cleaned['parch'] + 1
+
+# 5.2 Create Is Alone feature
+df_cleaned['is_alone'] = (df_cleaned['family_size'] == 1).astype(int)
+
+# 5.3 Create Title feature from Name
+df_cleaned['title'] = df_cleaned['name'].apply(lambda x: x.split(',')[1].split('.')[0].strip())
+
+# Group rare titles
+title_mapping = {
+    'Mr': 'Mr', 
+    'Miss': 'Miss', 
+    'Mrs': 'Mrs',
+    'Master': 'Master',
+    'Dr': 'Rare', 
+    'Rev': 'Rare', 
+    'Col': 'Rare',
+    'Major': 'Rare', 
+    'Mlle': 'Rare', 
+    'Countess': 'Rare',
+    'Ms': 'Rare', 
+    'Lady': 'Rare', 
+    'Jonkheer': 'Rare',
+    'Don': 'Rare', 
+    'Dona': 'Rare', 
+    'Mme': 'Rare',
+    'Capt': 'Rare', 
+    'Sir': 'Rare'
+}
+df_cleaned['title'] = df_cleaned['title'].map(title_mapping)
+
+# 5.4 Create Age Group feature
+bins = [0, 12, 18, 30, 50, 80]
+labels = ['Child', 'Teen', 'Young Adult', 'Middle Aged', 'Senior']
+df_cleaned['age_group'] = pd.cut(df_cleaned['age'], bins=bins, labels=labels)
+
+print("✅ Feature engineering completed!")
+print(f"📊 New features added: family_size, is_alone, title, age_group")
+
+# ============================================
+# 6. DATA VISUALIZATION AND INSIGHTS
+# ============================================
+
+print("\n" + "="*60)
+print("DATA VISUALIZATION AND INSIGHTS")
+print("="*60)
+
+# 6.1 Survival Rate by Gender
+plt.figure(figsize=(15, 12))
+
+plt.subplot(2, 3, 1)
+survival_gender = df_cleaned.groupby('sex')['survived'].mean()
+survival_gender.plot(kind='bar', color=['lightblue', 'pink'])
+plt.title('Survival Rate by Gender', fontsize=14)
+plt.xlabel('Gender')
+plt.ylabel('Survival Rate')
+plt.xticks(rotation=0)
+for i, v in enumerate(survival_gender):
+    plt.text(i, v + 0.01, f'{v*100:.1f}%', ha='center')
+
+# 6.2 Survival Rate by Passenger Class
+plt.subplot(2, 3, 2)
+survival_class = df_cleaned.groupby('pclass')['survived'].mean()
+survival_class.plot(kind='bar', color=['gold', 'silver', '#cd7f32'])
+plt.title('Survival Rate by Passenger Class', fontsize=14)
+plt.xlabel('Passenger Class')
+plt.ylabel('Survival Rate')
+plt.xticks(rotation=0)
+for i, v in enumerate(survival_class):
+    plt.text(i, v + 0.01, f'{v*100:.1f}%', ha='center')
+
+# 6.3 Age Distribution by Survival
+plt.subplot(2, 3, 3)
+sns.histplot(data=df_cleaned, x='age', hue='survived', kde=True, multiple="stack")
+plt.title('Age Distribution by Survival Status', fontsize=14)
+plt.xlabel('Age')
+plt.ylabel('Count')
+
+# 6.4 Fare Distribution by Class
+plt.subplot(2, 3, 4)
+sns.boxplot(data=df_cleaned, x='pclass', y='fare', hue='pclass', palette='Set2', legend=False)
+plt.title('Fare Distribution by Passenger Class', fontsize=14)
+plt.xlabel('Passenger Class')
+plt.ylabel('Fare')
+
+# 6.5 Survival by Title
+plt.subplot(2, 3, 5)
+title_survival = df_cleaned.groupby('title')['survived'].mean().sort_values(ascending=False)
+title_survival.plot(kind='bar', color='coral')
+plt.title('Survival Rate by Title', fontsize=14)
+plt.xlabel('Title')
+plt.ylabel('Survival Rate')
+plt.xticks(rotation=45)
+
+# 6.6 Family Size vs Survival
+plt.subplot(2, 3, 6)
+family_survival = df_cleaned.groupby('family_size')['survived'].mean()
+family_survival.plot(kind='line', marker='o', color='green')
+plt.title('Survival Rate by Family Size', fontsize=14)
+plt.xlabel('Family Size')
+plt.ylabel('Survival Rate')
+plt.grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.show()
+
+# ============================================
+# 7. CORRELATION ANALYSIS
+# ============================================
+
+# 7.1 Correlation Matrix
+plt.figure(figsize=(12, 8))
+numeric_cols = df_cleaned.select_dtypes(include=[np.number]).columns
+correlation_matrix = df_cleaned[numeric_cols].corr()
+
+sns.heatmap(correlation_matrix, annot=True, cmap='coolwarm', center=0, 
+            linewidths=0.5, fmt='.2f', square=True)
+plt.title('Correlation Matrix of Numeric Features', fontsize=16)
+plt.show()
+
+# 7.2 Top correlations with Survival
+correlations = correlation_matrix['survived'].sort_values(ascending=False)
+print("\n📊 Top features correlated with Survival:")
+print(correlations)
+
+# ============================================
+# 8. ADDITIONAL INSIGHTS VISUALIZATIONS
+# ============================================
+
+fig, axes = plt.subplots(2, 2, figsize=(15, 12))
+
+# 8.1 Survival by Age Group
+ax1 = axes[0, 0]
+age_group_survival = df_cleaned.groupby('age_group')['survived'].mean()
+age_group_survival.plot(kind='bar', ax=ax1, color='teal')
+ax1.set_title('Survival Rate by Age Group', fontsize=14)
+ax1.set_xlabel('Age Group')
+ax1.set_ylabel('Survival Rate')
+ax1.set_ylim(0, 1)
+
+# 8.2 Survival by Embarkation Port
+ax2 = axes[0, 1]
+embark_survival = df_cleaned.groupby('embarked')['survived'].mean()
+embark_survival.plot(kind='bar', ax=ax2, color=['#ff6b6b', '#4ecdc4', '#45b7d1'])
+ax2.set_title('Survival Rate by Embarkation Port', fontsize=14)
+ax2.set_xlabel('Embarkation Port')
+ax2.set_ylabel('Survival Rate')
+ax2.set_ylim(0, 1)
+
+# 8.3 Survival by Family Size Categories
+ax3 = axes[1, 0]
+df_cleaned['family_category'] = pd.cut(df_cleaned['family_size'], 
+                                       bins=[0, 1, 4, 10], 
+                                       labels=['Alone', 'Small Family', 'Large Family'])
+family_cat_survival = df_cleaned.groupby('family_category')['survived'].mean()
+family_cat_survival.plot(kind='bar', ax=ax3, color='mediumpurple')
+ax3.set_title('Survival Rate by Family Category', fontsize=14)
+ax3.set_xlabel('Family Category')
+ax3.set_ylabel('Survival Rate')
+ax3.set_ylim(0, 1)
+
+# 8.4 Survival by Gender and Class (Heatmap)
+ax4 = axes[1, 1]
+pivot_table = df_cleaned.pivot_table(index='sex', columns='pclass', values='survived', aggfunc='mean')
+sns.heatmap(pivot_table, annot=True, fmt='.2f', cmap='YlOrRd', ax=ax4, cbar_kws={'label': 'Survival Rate'})
+ax4.set_title('Survival Rate: Gender vs Class', fontsize=14)
+ax4.set_xlabel('Passenger Class')
+ax4.set_ylabel('Gender')
+
+plt.tight_layout()
+plt.show()
+
+# ============================================
+# 9. SUMMARY REPORT
+# ============================================
+
+print("\n" + "="*60)
+print("SUMMARY REPORT - KEY FINDINGS")
+print("="*60)
+
+# Overall survival rate
+overall_survival = df_cleaned['survived'].mean() * 100
+print(f"\n📌 Overall Survival Rate: {overall_survival:.1f}%")
+
+# Key insights
+print("\n🔑 KEY INSIGHTS:")
+print(f"1. Women had significantly higher survival rate ({survival_gender['female']*100:.1f}%) compared to men ({survival_gender['male']*100:.1f}%)")
+print(f"2. First-class passengers had the highest survival rate ({survival_class[1]*100:.1f}%)")
+print(f"3. Children (Age 0-12) had a survival rate of {age_group_survival['Child']*100:.1f}%")
+print(f"4. Passengers traveling alone had survival rate of {family_cat_survival['Alone']*100:.1f}%")
+print(f"5. Large families (>4 members) had lower survival rate ({family_cat_survival['Large Family']*100:.1f}%)")
+print(f"6. Departure from Southampton had the lowest survival rate ({embark_survival['S']*100:.1f}%)")
+
+# Data quality report
+print("\n📊 DATA QUALITY REPORT:")
+print(f"✅ Total Records: {len(df_cleaned)}")
+print(f"✅ Missing Values: {df_cleaned.isnull().sum().sum()}")
+print(f"✅ Duplicate Rows: {df_cleaned.duplicated().sum()}")
+print(f"✅ Features Created: family_size, is_alone, title, age_group, family_category")
+
+# Save cleaned dataset
+df_cleaned.to_csv('titanic_cleaned.csv', index=False)
+print(f"\n💾 Cleaned dataset saved as 'titanic_cleaned.csv'")
+
+# ============================================
+# 10. ADVANCED VISUALIZATION DASHBOARD
+# ============================================
+
+# Create a comprehensive dashboard with subplots
+fig = plt.figure(figsize=(20, 15))
+fig.suptitle('Titanic Survival Analysis Dashboard', fontsize=20, fontweight='bold')
+
+# Grid layout
+gs = fig.add_gridspec(4, 4, hspace=0.3, wspace=0.3)
+
+# 1. Survival count
+ax1 = fig.add_subplot(gs[0, 0])
+survival_counts = df_cleaned['survived'].value_counts()
+colors = ['#ff6b6b', '#51cf66']
+ax1.pie(survival_counts, labels=['Died', 'Survived'], autopct='%1.1f%%', 
+        colors=colors, startangle=90, explode=(0.05, 0.05))
+ax1.set_title('Survival Distribution', fontsize=14)
+
+# 2. Gender distribution
+ax2 = fig.add_subplot(gs[0, 1])
+gender_counts = df_cleaned['sex'].value_counts()
+ax2.pie(gender_counts, labels=gender_counts.index, autopct='%1.1f%%', 
+        colors=['#4ecdc4', '#ffe66d'], startangle=90)
+ax2.set_title('Gender Distribution', fontsize=14)
+
+# 3. Class distribution
+ax3 = fig.add_subplot(gs[0, 2])
+class_counts = df_cleaned['pclass'].value_counts().sort_index()
+ax3.bar(class_counts.index, class_counts.values, color=['#ffd93d', '#6bcb77', '#4d96ff'])
+ax3.set_title('Passenger Class Distribution', fontsize=14)
+ax3.set_xlabel('Class')
+ax3.set_ylabel('Count')
+for i, v in enumerate(class_counts.values):
+    ax3.text(i+1, v + 5, str(v), ha='center')
+
+# 4. Age distribution
+ax4 = fig.add_subplot(gs[0, 3])
+ax4.hist(df_cleaned['age'], bins=20, edgecolor='black', alpha=0.7, color='#a66cff')
+ax4.axvline(df_cleaned['age'].mean(), color='red', linestyle='dashed', linewidth=2, label=f'Mean: {df_cleaned["age"].mean():.1f}')
+ax4.axvline(df_cleaned['age'].median(), color='green', linestyle='dashed', linewidth=2, label=f'Median: {df_cleaned["age"].median():.1f}')
+ax4.set_title('Age Distribution', fontsize=14)
+ax4.set_xlabel('Age')
+ax4.set_ylabel('Frequency')
+ax4.legend()
+
+# 5. Survival by Gender (bar)
+ax5 = fig.add_subplot(gs[1, 0])
+survival_by_gender = df_cleaned.groupby('sex')['survived'].agg(['count', 'mean'])
+ax5.bar(['Female', 'Male'], survival_by_gender['mean'] * 100, color=['#ff6b6b', '#4ecdc4'])
+ax5.set_title('Survival Rate by Gender (%)', fontsize=14)
+ax5.set_ylabel('Survival Rate (%)')
+ax5.set_ylim(0, 100)
+for i, v in enumerate(survival_by_gender['mean'] * 100):
+    ax5.text(i, v + 2, f'{v:.1f}%', ha='center')
+
+# 6. Survival by Class (bar)
+ax6 = fig.add_subplot(gs[1, 1])
+survival_by_class = df_cleaned.groupby('pclass')['survived'].mean() * 100
+ax6.bar(['1st', '2nd', '3rd'], survival_by_class, color=['#ffd93d', '#6bcb77', '#4d96ff'])
+ax6.set_title('Survival Rate by Class (%)', fontsize=14)
+ax6.set_ylabel('Survival Rate (%)')
+ax6.set_ylim(0, 100)
+for i, v in enumerate(survival_by_class):
+    ax6.text(i, v + 2, f'{v:.1f}%', ha='center')
+
+# 7. Survival by Age Group
+ax7 = fig.add_subplot(gs[1, 2])
+age_group_order = ['Child', 'Teen', 'Young Adult', 'Middle Aged', 'Senior']
+survival_by_age = df_cleaned.groupby('age_group')['survived'].mean() * 100
+ax7.bar(age_group_order, survival_by_age[age_group_order], color='#a66cff')
+ax7.set_title('Survival Rate by Age Group (%)', fontsize=14)
+ax7.set_ylabel('Survival Rate (%)')
+ax7.set_ylim(0, 100)
+ax7.tick_params(axis='x', rotation=45)
+
+# 8. Fare vs Survival (scatter with regression)
+ax8 = fig.add_subplot(gs[1, 3])
+survived_fare = df_cleaned[df_cleaned['survived'] == 1]['fare']
+died_fare = df_cleaned[df_cleaned['survived'] == 0]['fare']
+ax8.scatter(range(len(survived_fare)), survived_fare, alpha=0.5, label='Survived', color='#51cf66')
+ax8.scatter(range(len(died_fare)), died_fare, alpha=0.5, label='Died', color='#ff6b6b')
+ax8.set_title('Fare Distribution by Survival', fontsize=14)
+ax8.set_xlabel('Passenger Index')
+ax8.set_ylabel('Fare')
+ax8.legend()
+
+# 9. Correlation heatmap (smaller)
+ax9 = fig.add_subplot(gs[2:, :2])
+numeric_cols_corr = ['survived', 'pclass', 'age', 'sibsp', 'parch', 'fare', 'family_size']
+corr_matrix = df_cleaned[numeric_cols_corr].corr()
+sns.heatmap(corr_matrix, annot=True, fmt='.2f', cmap='coolwarm', center=0, 
+            square=True, ax=ax9, cbar_kws={'label': 'Correlation'})
+ax9.set_title('Correlation Heatmap', fontsize=14)
+
+# 10. Survival by Title (smaller)
+ax10 = fig.add_subplot(gs[2:, 2:4])
+title_survival = df_cleaned.groupby('title')['survived'].mean() * 100
+title_survival = title_survival.sort_values(ascending=False)
+colors_title = ['#ff6b6b' if x == 'Mr' else '#4ecdc4' for x in title_survival.index]
+ax10.bar(title_survival.index, title_survival.values, color=colors_title)
+ax10.set_title('Survival Rate by Title (%)', fontsize=14)
+ax10.set_ylabel('Survival Rate (%)')
+ax10.set_ylim(0, 100)
+ax10.tick_params(axis='x', rotation=45)
+
+plt.tight_layout()
+plt.show()
+
+print("\n" + "="*60)
+print("🎉 PROJECT COMPLETED SUCCESSFULLY!")
+print("="*60)
+print("\n✨ Key Deliverables:")
+print("✅ Cleaned dataset (missing values, duplicates, outliers handled)")
+print("✅ Feature engineering applied")
+print("✅ Comprehensive visualizations created")
+print("✅ Dashboard with key insights")
+print("✅ Summary report with findings")
+print("\n📁 Output Files:")
+print("   - titanic_cleaned.csv (cleaned dataset)")
+print("   - Multiple visualization plots displayed")
